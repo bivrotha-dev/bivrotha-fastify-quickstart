@@ -8,8 +8,8 @@ test("a consenting request is tracked", async () => {
   const t = createTestClient();
   const app = Fastify();
   await app.register(bivrothaFastify(t.client));
-  app.get("/", async (request) => request.bivrotha.track("page_viewed", {}));
+  app.get("/", async (request) => request.bivrotha.track("page_view", {}));
   await app.inject({ method: "GET", url: "/", headers: { cookie: "bvr_consent=analytics" } });
-  await t.expectTracked("page_viewed");
+  await t.expectTracked("page_view");
 });
 // endregion: test
