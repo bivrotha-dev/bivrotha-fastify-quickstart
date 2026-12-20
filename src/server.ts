@@ -17,7 +17,7 @@ await app.register(
 );
 
 app.get("/", async (request) => {
-  await request.bivrotha.track("page_viewed", { path: request.url });
+  await request.bivrotha.track("page_view", { path: request.url });
   return { ok: true };
 });
 // endregion: plugin
