@@ -1,0 +1,49 @@
+name: ci
+on:
+  push: { branches: [main, "ci/**"] }
+  pull_request:
+  schedule: [{ cron: "0 6 * * 1" }]
+permissions: { contents: read }
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm install --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm test
+  # The server, running, against the sandbox property: a consenting request's event must reach the edge as a
+  # test event. Skipped (not failed) when the secrets are absent.
+  sandbox:
+    runs-on: ubuntu-latest
+    env:
+      BIVROTHA_SANDBOX_PROPERTY: ${{ secrets.BIVROTHA_SANDBOX_PROPERTY }}
+      BIVROTHA_SANDBOX_SECRET: ${{ secrets.BIVROTHA_SANDBOX_SECRET }}
+      BIVROTHA_SANDBOX_PUBLIC_KEY: ${{ secrets.BIVROTHA_SANDBOX_PUBLIC_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm install --no-audit --no-fund
+      - name: sandbox (event status test)
+        run: |
+          [ -n "$BIVROTHA_SANDBOX_SECRET" ] || { echo "no sandbox secrets (a fork, or none set): skipped"; exit 0; }
+          export BIVROTHA_API_KEY=$BIVROTHA_SANDBOX_SECRET BIVROTHA_PROPERTY_ID=$BIVROTHA_SANDBOX_PROPERTY BIVROTHA_TEST=1
+          npm start &
+          pid=$!
+          for i in $(seq 30); do curl -sf localhost:3000 >/dev/null && break; sleep 1; done
+          id=$(node -p 'crypto.randomUUID()')
+          curl -sf -X POST localhost:3000/checkout -H 'content-type: application/json' -H 'cookie: bvr_consent=analytics' \
+            -d "{\"orderId\":\"o1\",\"total\":12,\"eventId\":\"$id\"}" | tee /dev/stderr | grep -q '"sent":true'
+          echo "$id" > .sandbox-ids
+          pkill -TERM -P $pid || kill -TERM $pid; wait $pid || true   # closing the app sends the queue
+          node .github/sandbox-check.mjs verify
+  package-links:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: node .github/check-links.mjs --package .
